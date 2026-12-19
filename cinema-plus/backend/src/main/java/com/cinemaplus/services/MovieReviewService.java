@@ -15,6 +15,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.*;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.http.HttpStatus;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -40,6 +41,7 @@ public class MovieReviewService {
     private final UserActivityLogRepository activityRepo;
     private final UserRepository           userRepository;
     private final MongoTemplate            mongoTemplate;
+    private final SimpMessagingTemplate    messagingTemplate;
 
     private static final String STATUS_ACTIVE = "ACTIVE";
 
@@ -248,6 +250,87 @@ public class MovieReviewService {
     }
 
     // ══════════════════════════════════════════════════════════════════════════
+    // MANAGER — Lấy toàn bộ review & Phản hồi + bắn thông báo WebSocket
+    // ══════════════════════════════════════════════════════════════════════════
+
+    public Page<MovieReviewDTO> getAllReviewsForManager(Integer rating, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "created_at"));
+        Page<MovieReview> reviews = (rating != null)
+                ? reviewRepo.findByRatingAndStatus(rating, STATUS_ACTIVE, pageable)
+                : reviewRepo.findByStatus(STATUS_ACTIVE, pageable);
+        return reviews.map(r -> toDTO(r, null));
+    }
+
+    public MovieReviewDTO replyToReview(String reviewId, String replyContent, String managerUsername) {
+        if (replyContent == null || replyContent.trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung phản hồi không được để trống.");
+        }
+        User manager = getUser(managerUsername);
+        MovieReview review = reviewRepo.findById(reviewId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Review không tồn tại."));
+
+        MovieReview.ManagerReply reply = MovieReview.ManagerReply.builder()
+                .repliedBy(manager.getUsername())
+                .content(replyContent.trim())
+                .repliedAt(LocalDateTime.now())
+                .build();
+
+        review.setManagerReply(reply);
+        review.setUpdatedAt(LocalDateTime.now());
+        MovieReview saved = reviewRepo.save(review);
+
+        log.info("[Review] MANAGER_REPLIED reviewId={} by={} toUser={}", reviewId, managerUsername, review.getUsername());
+        logActivity(manager, "REPLY_REVIEW", reviewId, "REVIEW",
+                Map.of("movieId", review.getMovieId(), "targetUser", review.getUsername()));
+
+        // Bắn thông báo thời gian thực qua WebSocket tới chuông thông báo của khách hàng
+        try {
+            Map<String, Object> notif = new LinkedHashMap<>();
+            notif.put("id", "reply_" + saved.getId() + "_" + System.currentTimeMillis());
+            notif.put("type", "MANAGER_REPLY");
+            notif.put("reviewId", saved.getId());
+            notif.put("movieId", saved.getMovieId());
+            notif.put("repliedBy", manager.getUsername());
+            notif.put("title", "Quản lý Cinema Plus đã phản hồi đánh giá của bạn");
+            notif.put("content", reply.getContent());
+            notif.put("repliedAt", reply.getRepliedAt().toString());
+
+            messagingTemplate.convertAndSend("/topic/notifications/" + review.getUsername(), notif);
+        } catch (Exception ex) {
+            log.warn("[Review] WebSocket push notification failed: {}", ex.getMessage());
+        }
+
+        return toDTO(saved, null);
+    }
+
+    public List<Map<String, Object>> getMyNotifications(String username) {
+        User user = getUser(username);
+        List<MovieReview> replied = reviewRepo.findRepliedReviewsByUserId(user.getId());
+        return replied.stream()
+                .filter(r -> r.getManagerReply() != null)
+                .sorted((a, b) -> {
+                    LocalDateTime ta = a.getManagerReply().getRepliedAt();
+                    LocalDateTime tb = b.getManagerReply().getRepliedAt();
+                    if (ta == null || tb == null) return 0;
+                    return tb.compareTo(ta);
+                })
+                .map(r -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", "reply_" + r.getId());
+                    m.put("type", "MANAGER_REPLY");
+                    m.put("reviewId", r.getId());
+                    m.put("movieId", r.getMovieId());
+                    m.put("repliedBy", r.getManagerReply().getRepliedBy());
+                    m.put("title", "Quản lý Cinema Plus đã phản hồi đánh giá của bạn");
+                    m.put("content", r.getManagerReply().getContent());
+                    m.put("repliedAt", r.getManagerReply().getRepliedAt() != null
+                            ? r.getManagerReply().getRepliedAt().toString() : "");
+                    return m;
+                })
+                .collect(Collectors.toList());
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
     // Private helpers
     // ══════════════════════════════════════════════════════════════════════════
 
@@ -276,6 +359,15 @@ public class MovieReviewService {
                 && review.getLikedBy() != null
                 && review.getLikedBy().contains(currentUserId);
 
+        MovieReviewDTO.ManagerReplyDTO replyDto = null;
+        if (review.getManagerReply() != null) {
+            replyDto = MovieReviewDTO.ManagerReplyDTO.builder()
+                    .repliedBy(review.getManagerReply().getRepliedBy())
+                    .content(review.getManagerReply().getContent())
+                    .repliedAt(review.getManagerReply().getRepliedAt())
+                    .build();
+        }
+
         return MovieReviewDTO.builder()
                 .id(review.getId())
                 .movieId(review.getMovieId())
@@ -289,6 +381,7 @@ public class MovieReviewService {
                 .likesCount(review.getLikesCount())
                 .likedByCurrentUser(liked)
                 .status(review.getStatus())
+                .managerReply(replyDto)
                 .build();
     }
 

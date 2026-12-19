@@ -12,7 +12,7 @@
     background-color: #131313 !important;
     color: #e4e2e1;
     min-height: 100vh;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
     overflow-y: auto;
     overflow-x: hidden;
   }
@@ -30,6 +30,10 @@
   scrollbar-color: #4e4639 #131313;
 }
 @theme {
+  /* Font chuẩn tiếng Việt toàn hệ thống — tránh lỗi dấu Georgia trên font-serif */
+  --font-sans: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Be Vietnam Pro', 'Segoe UI', 'Times New Roman', serif;
+
   /* 🟢 Định nghĩa hiệu ứng quét laser cho Tailwind v4 */
   --animate-scan-line-huit: scan-line-huit 2.5s linear infinite;
 

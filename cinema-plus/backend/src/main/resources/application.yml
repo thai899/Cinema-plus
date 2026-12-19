@@ -6,6 +6,9 @@
 
 server:
   port: ${SERVER_PORT:8081}
+  error:
+    include-message: always
+    include-stacktrace: on_param
 
 spring:
   application:
@@ -67,26 +70,19 @@ spring:
     # 3. MONGODB  (Collection: MovieReviews – reviews & comments)
     # ────────────────────────────────────────────────────────
     mongodb:
-      host: ${MONGO_HOST:localhost}
-      port: ${MONGO_PORT:27017}
-      database: ${MONGO_DATABASE:CinemaPlusReviews}
-      username: ${MONGO_USERNAME:cinemaUser}
-      password: ${MONGO_PASSWORD:cinemaPass}
-      authentication-database: ${MONGO_AUTH_DB:admin}
-      # Full URI override (env var takes precedence when set):
-      # uri: ${MONGO_URI:}
+      uri: ${MONGO_URI:mongodb://localhost:27017/CinemaPlusReviews}
       auto-index-creation: true
 
-    # ────────────────────────────────────────────────────────
-    # 4. NEO4J  (Smart movie recommendation graph)
-    # ────────────────────────────────────────────────────────
-    neo4j:
-      uri: ${NEO4J_URI:bolt://localhost:7687}
-      authentication:
-        username: ${NEO4J_USERNAME:neo4j}
-        password: ${NEO4J_PASSWORD:cinemaPlus123}
-      connection-timeout: 5s
-      max-transaction-retry-time: 15s
+  # ──────────────────────────────────────────────────────────
+  # 4. NEO4J  (Smart movie recommendation graph — Spring Boot 3.x uses spring.neo4j.*)
+  # ──────────────────────────────────────────────────────────
+  neo4j:
+    uri: ${NEO4J_URI:bolt://localhost:7687}
+    authentication:
+      username: ${NEO4J_USERNAME:neo4j}
+      password: ${NEO4J_PASSWORD:cinemaPlus123}
+    connection-timeout: 5s
+    max-transaction-retry-time: 15s
 
   # ──────────────────────────────────────────────────────────
   # Cache  (Spring Cache abstraction → backed by Redis)
@@ -158,11 +154,5 @@ management:
     db:
       enabled: true
 
-# ──────────────────────────────────────────────────────────
-# Error handling
-# ──────────────────────────────────────────────────────────
-server:
-  error:
-    include-message: always
-    include-stacktrace: on_param
+
 

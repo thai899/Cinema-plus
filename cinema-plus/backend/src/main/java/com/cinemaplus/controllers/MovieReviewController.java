@@ -10,9 +10,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -146,6 +148,45 @@ public class MovieReviewController {
 
         return ResponseEntity.ok(
                 reviewService.getMyReviews(authentication.getName(), page, size));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // GET /api/reviews/all  (ROLE_MANAGER / ROLE_ADMIN)
+    // Lấy toàn bộ đánh giá trên MongoDB để Quản lý xem và phản hồi
+    // ══════════════════════════════════════════════════════════════════════════
+    @GetMapping("/all")
+    @PreAuthorize("hasAnyAuthority('ROLE_MANAGER', 'ROLE_ADMIN')")
+    public ResponseEntity<Page<MovieReviewDTO>> getAllReviewsForManager(
+            @RequestParam(required = false)    Integer rating,
+            @RequestParam(defaultValue = "0")  int page,
+            @RequestParam(defaultValue = "20") int size) {
+
+        return ResponseEntity.ok(reviewService.getAllReviewsForManager(rating, page, size));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // POST /api/reviews/{reviewId}/reply  (ROLE_MANAGER / ROLE_ADMIN)
+    // Phản hồi đánh giá (lưu Embedded Document trên MongoDB + bắn chuông WebSocket)
+    // ══════════════════════════════════════════════════════════════════════════
+    @PostMapping("/{reviewId}/reply")
+    @PreAuthorize("hasAnyAuthority('ROLE_MANAGER', 'ROLE_ADMIN')")
+    public ResponseEntity<MovieReviewDTO> replyToReview(
+            @PathVariable String reviewId,
+            @RequestBody Map<String, String> body,
+            Authentication authentication) {
+
+        String content = body.get("content");
+        return ResponseEntity.ok(
+                reviewService.replyToReview(reviewId, content, authentication.getName()));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // GET /api/reviews/my-notifications  (Authenticated Customer)
+    // Lấy danh sách phản hồi từ Manager cho chuông thông báo khách hàng
+    // ══════════════════════════════════════════════════════════════════════════
+    @GetMapping("/my-notifications")
+    public ResponseEntity<List<Map<String, Object>>> getMyNotifications(Authentication authentication) {
+        return ResponseEntity.ok(reviewService.getMyNotifications(authentication.getName()));
     }
 
     // ── Helper: resolve userId từ Authentication ───────────────────────────────

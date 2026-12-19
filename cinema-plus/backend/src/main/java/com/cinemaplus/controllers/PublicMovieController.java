@@ -37,6 +37,7 @@ public class PublicMovieController {
             dto.put("duration",    m.getDuration());
             dto.put("ageLimit",    m.getAgeRating());
             dto.put("posterUrl",   m.getPosterUrl() != null ? m.getPosterUrl() : "");
+            dto.put("trailerUrl",  m.getTrailerUrl() != null ? m.getTrailerUrl() : "");
             dto.put("description", m.getDescription() != null ? m.getDescription() : "");
             return dto;
         }).collect(Collectors.toList());
@@ -56,6 +57,7 @@ public class PublicMovieController {
         dto.put("duration",    m.getDuration());
         dto.put("ageLimit",    m.getAgeRating());
         dto.put("posterUrl",   m.getPosterUrl() != null ? m.getPosterUrl() : "");
+        dto.put("trailerUrl",  m.getTrailerUrl() != null ? m.getTrailerUrl() : "");
         dto.put("description", m.getDescription() != null ? m.getDescription() : "");
         return ResponseEntity.ok(dto);
     }

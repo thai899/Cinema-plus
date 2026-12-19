@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Calendar, MapPin, Clock, Film } from 'lucide-react';
+import { Calendar, MapPin, Clock, Film, Play, X } from 'lucide-react';
 
 export default function ShowtimeSelectionPage() {
   const { movieId } = useParams();
   const navigate = useNavigate();
   const [showtimes, setShowtimes] = useState([]);
+  const [movieDetail, setMovieDetail] = useState(null);
+  const [showTrailerModal, setShowTrailerModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState('');
 
@@ -17,17 +19,24 @@ export default function ShowtimeSelectionPage() {
 
   const fetchShowtimes = async () => {
     try {
-      const res = await fetch(`http://localhost:8081/api/showtimes/movie/${movieId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
+      const [stRes, mvRes] = await Promise.all([
+        fetch(`http://localhost:8081/api/showtimes/movie/${movieId}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        }),
+        fetch(`http://localhost:8081/api/movies`)
+      ]);
+      if (stRes.ok) {
+        const data = await stRes.json();
         setShowtimes(data);
         if (data.length > 0) {
-          // Khởi tạo ngày được chọn là ngày đầu tiên có suất chiếu
           const dates = [...new Set(data.map(st => st.startTime ? st.startTime.split('T')[0] : ''))].filter(Boolean).sort();
           setSelectedDate(dates[0] || '');
         }
+      }
+      if (mvRes.ok) {
+        const allMovies = await mvRes.json();
+        const found = allMovies.find(m => String(m.id) === String(movieId));
+        if (found) setMovieDetail(found);
       }
     } catch (e) {
       console.error(e);
@@ -36,16 +45,31 @@ export default function ShowtimeSelectionPage() {
     }
   };
 
-  // Lấy thông tin phim từ record đầu tiên
+  // Lấy thông tin phim kết hợp từ movieDetail và showtimes
   const movieInfo = useMemo(() => {
-    if (showtimes.length === 0) return null;
     const first = showtimes[0];
+    if (!first && !movieDetail) return null;
     return {
-      title: first.movieTitle,
-      poster: first.moviePoster,
-      format: first.movieFormat
+      title: movieDetail?.title || first?.movieTitle,
+      poster: movieDetail?.posterUrl || first?.moviePoster,
+      format: movieDetail?.format || first?.movieFormat || '2D',
+      description: movieDetail?.description || 'Trải nghiệm điện ảnh đỉnh cao với hình ảnh 4K sắc nét và âm thanh Dolby Atmos sống động tại hệ thống rạp Cinema Plus.',
+      duration: movieDetail?.duration,
+      ageRating: movieDetail?.ageLimit || movieDetail?.ageRating || 'T13',
+      releaseDate: movieDetail?.releaseDate,
+      trailerUrl: movieDetail?.trailerUrl
     };
-  }, [showtimes]);
+  }, [showtimes, movieDetail]);
+
+  const getYoutubeEmbedUrl = (url) => {
+    if (!url) return null;
+    try {
+      const match = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+      return match ? `https://www.youtube.com/embed/${match[1]}?autoplay=1` : url;
+    } catch {
+      return url;
+    }
+  };
 
   // Lấy danh sách các ngày có suất chiếu
   const availableDates = useMemo(() => {
@@ -113,10 +137,31 @@ export default function ShowtimeSelectionPage() {
                 <div className="inline-block px-3 py-1 bg-orange-300/10 rounded-sm border border-orange-300/20 mb-4">
                   <span className="text-orange-300 text-xs font-bold uppercase tracking-[3px]">TICKETING</span>
                 </div>
-                <h1 className="text-3xl md:text-5xl font-bold font-serif mb-4">{movieInfo.title}</h1>
-                <div className="flex items-center gap-3">
-                  <span className="bg-white/10 px-3 py-1 rounded-full text-xs font-bold">{movieInfo.format}</span>
-                  <span className="flex items-center gap-1 text-sm text-stone-400"><Film size={16} /> Tiêu chuẩn</span>
+                <h1 className="text-3xl md:text-5xl font-extrabold font-sans tracking-tight mb-4 text-white">{movieInfo.title}</h1>
+                <div className="flex flex-wrap items-center gap-3 mb-5">
+                  <span className="bg-orange-300/15 text-orange-300 border border-orange-300/30 px-3 py-1 rounded-full text-xs font-bold">{movieInfo.format}</span>
+                  <span className="bg-red-500/15 text-red-300 border border-red-500/30 px-3 py-1 rounded-full text-xs font-bold">{movieInfo.ageRating}</span>
+                  {movieInfo.duration && (
+                    <span className="flex items-center gap-1.5 text-sm text-stone-300 bg-white/5 px-3 py-1 rounded-full border border-white/10">
+                      <Clock size={14} className="text-orange-300" /> {movieInfo.duration} phút
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1.5 text-sm text-stone-400">
+                    <Film size={15} className="text-orange-300" /> Đang chiếu tại Cinema Plus
+                  </span>
+                  {movieInfo.trailerUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTrailerModal(true)}
+                      className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-red-600/30 cursor-pointer transition-all hover:scale-105"
+                    >
+                      <Play size={13} fill="currentColor" /> Xem Trailer
+                    </button>
+                  )}
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4 max-w-2xl">
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-orange-300 mb-1.5">Nội dung phim</p>
+                  <p className="text-sm text-stone-300 leading-relaxed">{movieInfo.description}</p>
                 </div>
               </div>
             </div>
@@ -163,7 +208,7 @@ export default function ShowtimeSelectionPage() {
                       <MapPin className="text-orange-300" size={24} />
                     </div>
                     <div>
-                      <h3 className="text-xl font-bold text-white font-serif">{cinema.name}</h3>
+                      <h3 className="text-xl font-bold text-white font-sans">{cinema.name}</h3>
                       <p className="text-sm text-stone-400 mt-1">{cinema.address}</p>
                     </div>
                   </div>
@@ -192,6 +237,42 @@ export default function ShowtimeSelectionPage() {
                 <p className="text-stone-400">Không có suất chiếu nào trong ngày này.</p>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL XEM TRAILER YOUTUBE */}
+      {showTrailerModal && movieInfo?.trailerUrl && (
+        <div
+          onClick={() => setShowTrailerModal(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl bg-[#16171a] border border-orange-300/30 rounded-2xl overflow-hidden shadow-2xl"
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <Play size={16} className="text-red-500" fill="currentColor" />
+                <h3 className="text-sm font-bold text-white">Trailer chính thức — {movieInfo.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTrailerModal(false)}
+                className="text-stone-400 hover:text-white p-1 rounded-lg hover:bg-white/10 cursor-pointer transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="w-full aspect-video bg-black">
+              <iframe
+                src={getYoutubeEmbedUrl(movieInfo.trailerUrl)}
+                title={`Trailer ${movieInfo.title}`}
+                className="w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-﻿-- ============================================================================
+-- ============================================================================
 -- 1. KHỞI TẠO CƠ SỞ DỮ LIỆU (Kiểm tra nếu chưa có mới tạo)
 -- ============================================================================
 IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = 'CinemaPlusDB')
@@ -557,6 +557,30 @@ IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Poor Things')
 IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Kung Fu Panda 4')
     INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
     VALUES (N'Kung Fu Panda 4', N'Po được chọn trở thành Thủ lĩnh tinh thần của Thung lũng Hòa bình.', 94, '2026-07-01', '2026-08-31', '/uploads/movies/kfp4.jpg', 'https://www.youtube.com/watch?v=sfO1aKoxNfM', 'P', 'COMING_SOON', '3D');
+
+IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Godzilla x Kong: The New Empire')
+    INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
+    VALUES (N'Godzilla x Kong: The New Empire', N'Hai gã khổng lồ huyền thoại Godzilla và Kong buộc phải hợp sức chống lại mối đe dọa cổ đại ẩn sâu trong Trái Đất Rỗng.', 115, '2026-01-01', '2026-12-31', '/uploads/movies/godzilla_x_kong.jpg', 'https://www.youtube.com/watch?v=lV1OOlGwExM', 'T13', 'NOW_SHOWING', 'IMAX');
+
+IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Venom 3: Kèo Cuối')
+    INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
+    VALUES (N'Venom 3: Kèo Cuối', N'Eddie Brock và symbiote Venom bước vào cuộc chạy trốn sinh tử cuối cùng khi bị truy sát bởi cả hai thế giới.', 109, '2026-01-01', '2026-12-31', '/uploads/movies/venom3.jpg', 'https://www.youtube.com/watch?v=__2bjWbetsA', 'T16', 'NOW_SHOWING', 'IMAX');
+
+IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Deadpool 3: Deadpool & Wolverine')
+    INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
+    VALUES (N'Deadpool 3: Deadpool & Wolverine', N'Gã lính đánh thuê lắm mồm Deadpool bắt tay cùng Wolverine du hành đa vũ trụ để giải cứu dòng thời gian khỏi diệt vong.', 128, '2026-01-01', '2026-12-31', '/uploads/movies/deadpool3.jpg', 'https://www.youtube.com/watch?v=73_1biulkYk', 'T18', 'NOW_SHOWING', '3D');
+
+IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Furiosa: A Mad Max Saga')
+    INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
+    VALUES (N'Furiosa: A Mad Max Saga', N'Hành trình sinh tồn rực lửa và báo thù của nữ chiến binh Furiosa giữa vùng đất hoang tàn khốc liệt của thế giới Mad Max.', 148, '2026-01-01', '2026-12-31', '/uploads/movies/furiosa.jpg', 'https://www.youtube.com/watch?v=XJMuhwVlca4', 'T18', 'NOW_SHOWING', 'IMAX');
+
+IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Avatar 2: Dòng Chảy Của Nước')
+    INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
+    VALUES (N'Avatar 2: Dòng Chảy Của Nước', N'Gia đình Jake Sully và Neytiri rời bỏ khu rừng để tìm nơi trú ẩn tại tộc biển Metkayina, đối đầu hiểm họa mới trên hành tinh Pandora.', 192, '2026-01-01', '2026-12-31', '/uploads/movies/avatar2.jpg', 'https://www.youtube.com/watch?v=d9MyW72ELq0', 'T13', 'NOW_SHOWING', '3D');
+
+IF NOT EXISTS (SELECT 1 FROM Movies WHERE title = N'Doctor Strange 2: Đa Vũ Trụ Hỗn Loạn')
+    INSERT INTO Movies (title, description, duration, release_date, end_date, poster_url, trailer_url, age_rating, status, format)
+    VALUES (N'Doctor Strange 2: Đa Vũ Trụ Hỗn Loạn', N'Phù thủy tối thượng Stephen Strange du hành qua những thực tại song song đầy bí ẩn để bảo vệ America Chavez trước thế lực hắc ám.', 126, '2026-01-01', '2026-12-31', '/uploads/movies/doctor_strange2.jpg', 'https://www.youtube.com/watch?v=aWzlQ2N6qqg', 'T13', 'NOW_SHOWING', 'IMAX');
 GO
 
 -- Lấy IDs phim phục vụ chèn Showtimes
@@ -634,11 +658,15 @@ VALUES (202, @Seat2Id, 90000.00, 'TICKET_102_1', 0, NULL, 'TICKET_102_1', 102, '
 INSERT INTO Tickets (booking_id, seat_id, price, qr_code, is_checked_in, checked_in_at, qr_code_string, showtime_id, status, scanned_at)
 VALUES (203, @Seat3Id, 150000.00, 'TICKET_103_1', 0, NULL, 'TICKET_103_1', 103, 'VALID', NULL);
 GO
-CREATE TABLE SeatLocks(
-    id BIGINT IDENTITY(1,1) PRIMARY KEY,
-    showtime_id BIGINT NOT NULL,
-    seat_id BIGINT NOT NULL,
-    user_id BIGINT NOT NULL,
-    locked_at DATETIME NOT NULL,
-    expires_at DATETIME NOT NULL
-);
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SeatLocks]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE SeatLocks(
+        id BIGINT IDENTITY(1,1) PRIMARY KEY,
+        showtime_id BIGINT NOT NULL,
+        seat_id BIGINT NOT NULL,
+        user_id BIGINT NOT NULL,
+        locked_at DATETIME NOT NULL,
+        expires_at DATETIME NOT NULL
+    );
+END
+GO

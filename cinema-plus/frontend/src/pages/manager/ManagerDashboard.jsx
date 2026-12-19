@@ -4,7 +4,8 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { 
   LayoutDashboard, Film, Ticket, Award, Settings, LogOut, Menu, Search, Bell, Plus,
   TrendingUp, Utensils, Armchair, AlertTriangle, Monitor, Users, Printer, Calendar,
-  Clock, Trash2, Edit2, Upload, Image, ChevronLeft, ChevronRight, UserCheck, Heart
+  Clock, Trash2, Edit2, Upload, Image, ChevronLeft, ChevronRight, UserCheck, Heart,
+  MessageSquare, Star, Send, CheckCircle2, Wrench
 } from 'lucide-react';
 import axiosClient from '../../api/axiosClient';
 
@@ -15,8 +16,55 @@ export default function ManagerDashboard() {
   
   // Tab navigation & state
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard', 'movies', 'screens', 'showtimes', 'staff'
+  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard', 'movies', 'screens', 'showtimes', 'staff', 'reviews'
   const [animate, setAnimate] = useState(false);
+
+  // Tab 6: MongoDB Movie Reviews & Manager Replies
+  const [managerReviews, setManagerReviews] = useState([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [reviewStarFilter, setReviewStarFilter] = useState(null);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [replyingId, setReplyingId] = useState(null);
+  const [replyToast, setReplyToast] = useState('');
+
+  const QUICK_REPLY_POSITIVE = 'Cinema Plus chân thành cảm ơn đánh giá tuyệt vời của bạn! Hẹn gặp lại bạn ở những suất chiếu tiếp theo.';
+  const QUICK_REPLY_NEGATIVE = 'Cinema Plus rất tiếc về trải nghiệm chưa trọn vẹn của bạn. Chúng tôi đã ghi nhận góp ý và sẽ cố gắng khắc phục trong thời gian sớm nhất!';
+
+  const fetchManagerReviews = async (rating = reviewStarFilter) => {
+    setLoadingReviews(true);
+    try {
+      const qs = rating ? `?rating=${rating}&size=30` : '?size=30';
+      const res = await axiosClient.get(`/reviews/all${qs}`);
+      setManagerReviews(res.data?.content || []);
+    } catch (err) {
+      console.error('Lỗi tải danh sách đánh giá MongoDB:', err);
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'reviews') {
+      fetchManagerReviews(reviewStarFilter);
+    }
+  }, [activeTab, reviewStarFilter]);
+
+  const handleSendReply = async (reviewId, textOverride) => {
+    const content = (textOverride !== undefined ? textOverride : (replyDrafts[reviewId] || '')).trim();
+    if (!content) return;
+    setReplyingId(reviewId);
+    try {
+      const res = await axiosClient.post(`/reviews/${reviewId}/reply`, { content });
+      setManagerReviews(prev => prev.map(r => r.id === reviewId ? res.data : r));
+      setReplyDrafts(prev => ({ ...prev, [reviewId]: '' }));
+      setReplyToast('Đã gửi phản hồi lên MongoDB và phát chuông thông báo cho khách hàng!');
+      setTimeout(() => setReplyToast(''), 3500);
+    } catch (err) {
+      alert('Gửi phản hồi thất bại: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setReplyingId(null);
+    }
+  };
   
   // Tab 1: Dashboard metrics & analytics
   const [revenuePeriod, setRevenuePeriod] = useState('daily');
@@ -550,6 +598,13 @@ export default function ManagerDashboard() {
             <Users className="mr-3" size={18} />
             <span>Đội Ngũ Nhân Sự</span>
           </button>
+          <button 
+            onClick={() => { setActiveTab('reviews'); setSidebarOpen(false); }}
+            className={`w-full text-left rounded-xl flex items-center p-3.5 transition-all text-sm font-semibold ${activeTab === 'reviews' ? 'bg-[#e9c176] text-[#261900] shadow-md' : 'text-[#d1c5b4] hover:bg-[#353535]/50 hover:text-[#e9c176]'}`}
+          >
+            <MessageSquare className="mr-3" size={18} />
+            <span>Đánh Giá & Phản Hồi</span>
+          </button>
         </nav>
 
         <div className="px-4 py-6 border-t border-[#4e4639]/20">
@@ -586,6 +641,7 @@ export default function ManagerDashboard() {
               {activeTab === 'screens' && "Quản Lý Phòng Chiếu & Sơ Đồ Ghế"}
               {activeTab === 'showtimes' && "Quản Lý Suất Chiếu & Lịch Trình"}
               {activeTab === 'staff' && "Danh Sách Nhân Viên Quầy Vé"}
+              {activeTab === 'reviews' && "Đánh Giá Khách Hàng & Phản Hồi (MongoDB)"}
             </h2>
           </div>
           <div className="flex items-center gap-4">
@@ -1218,6 +1274,155 @@ export default function ManagerDashboard() {
                   <div className="col-span-full text-center py-8 text-[#9a8f80] italic">Không có tài khoản nhân viên nào trên hệ thống</div>
                 )}
               </div>
+            </section>
+          )}
+
+          {/* TAB 6: ĐÁNH GIÁ & PHẢN HỒI KHÁCH HÀNG (MONGODB EMBEDDED DOCUMENT) */}
+          {activeTab === 'reviews' && (
+            <section className="space-y-6 animate-fadeIn">
+              <div className="bg-[#1f2020] border border-[#e9c176]/20 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-400 font-mono">
+                    MONGODB • COLLECTION: movie_reviews • WEBSOCKET BELL PUSH
+                  </span>
+                  <h3 className="text-xl font-bold text-white mt-1">Chăm Sóc & Phản Hồi Đánh Giá Phim</h3>
+                  <p className="text-xs text-[#9a8f80] mt-1">
+                    Chọn nhanh 2 mẫu phản hồi (Tích cực / Khắc phục) hoặc nhập tay tùy chỉnh — khách hàng sẽ nhận chuông thông báo ngay lập tức.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => setReviewStarFilter(null)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${reviewStarFilter === null ? 'bg-[#e9c176] text-[#261900]' : 'bg-[#131313] text-[#d1c5b4] border border-[#4e4639]/40'}`}
+                  >
+                    Tất cả
+                  </button>
+                  {[5, 4, 3, 2, 1].map(star => (
+                    <button
+                      key={star}
+                      onClick={() => setReviewStarFilter(star)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${reviewStarFilter === star ? 'bg-[#e9c176] text-[#261900]' : 'bg-[#131313] text-[#d1c5b4] border border-[#4e4639]/40'}`}
+                    >
+                      {star} ★
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {replyToast && (
+                <div className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 px-4 py-3 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 size={16} /> {replyToast}
+                </div>
+              )}
+
+              {loadingReviews ? (
+                <div className="space-y-4">
+                  {[1, 2, 3].map(i => <div key={i} className="h-36 rounded-2xl bg-[#1f2020] animate-pulse" />)}
+                </div>
+              ) : managerReviews.length === 0 ? (
+                <div className="bg-[#1f2020] border border-[#4e4639]/20 rounded-2xl p-12 text-center text-[#9a8f80] text-sm">
+                  Chưa có đánh giá nào khớp bộ lọc.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {managerReviews.map(rev => {
+                    const matchedMovie = movies.find(m => String(m.id) === String(rev.movieId));
+                    return (
+                      <div key={rev.id} className="bg-[#1f2020] border border-[#4e4639]/30 rounded-2xl p-6 space-y-4 shadow-lg">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/5 pb-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-[#e9c176]/15 border border-[#e9c176]/30 flex items-center justify-center text-[#e9c176] font-bold text-sm uppercase">
+                              {(rev.username || 'U').charAt(0)}
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-bold text-white">{rev.username}</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/10 text-[#e9c176]">
+                                  🎬 {matchedMovie ? matchedMovie.title : `Phim #${rev.movieId}`}
+                                </span>
+                                {rev.managerReply ? (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                    ✓ Đã phản hồi
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                    Chờ phản hồi
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 text-[#e9c176] mt-1">
+                                {[1, 2, 3, 4, 5].map(s => (
+                                  <Star key={s} size={13} fill={s <= rev.rating ? 'currentColor' : 'none'} />
+                                ))}
+                                <span className="text-[11px] text-[#9a8f80] ml-2 font-mono">
+                                  {rev.createdAt ? new Date(rev.createdAt).toLocaleString('vi-VN') : ''}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono text-stone-500">ID: {rev.id}</span>
+                        </div>
+
+                        <p className="text-sm text-stone-200 leading-relaxed">{rev.comment}</p>
+
+                        {rev.managerReply && (
+                          <div className="bg-[#e9c176]/10 border-l-4 border-[#e9c176] rounded-r-xl p-4 space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-bold text-[#e9c176] uppercase tracking-wider">
+                                Phản hồi hiện tại ({rev.managerReply.repliedBy})
+                              </span>
+                              <span className="text-[#9a8f80] font-mono">
+                                {rev.managerReply.repliedAt ? new Date(rev.managerReply.repliedAt).toLocaleString('vi-VN') : ''}
+                              </span>
+                            </div>
+                            <p className="text-xs text-white leading-relaxed">{rev.managerReply.content}</p>
+                          </div>
+                        )}
+
+                        {/* 2 nút phản hồi nhanh + Ô nhập tay */}
+                        <div className="bg-[#131313]/80 border border-[#4e4639]/30 rounded-xl p-4 space-y-3">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={replyingId === rev.id}
+                              onClick={() => handleSendReply(rev.id, QUICK_REPLY_POSITIVE)}
+                              className="px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                            >
+                              <CheckCircle2 size={14} /> Cảm ơn đánh giá của bạn
+                            </button>
+                            <button
+                              type="button"
+                              disabled={replyingId === rev.id}
+                              onClick={() => handleSendReply(rev.id, QUICK_REPLY_NEGATIVE)}
+                              className="px-3.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                            >
+                              <Wrench size={14} /> Chúng tôi sẽ cố gắng khắc phục
+                            </button>
+                          </div>
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={replyDrafts[rev.id] || ''}
+                              onChange={(e) => setReplyDrafts(prev => ({ ...prev, [rev.id]: e.target.value }))}
+                              placeholder="Hoặc nhập tay nội dung phản hồi riêng cho khách hàng..."
+                              className="flex-1 bg-[#1f2020] border border-[#4e4639]/60 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#e9c176]"
+                            />
+                            <button
+                              type="button"
+                              disabled={replyingId === rev.id || !(replyDrafts[rev.id] || '').trim()}
+                              onClick={() => handleSendReply(rev.id)}
+                              className="px-4 py-2.5 rounded-xl bg-[#e9c176] hover:bg-[#d9b166] disabled:opacity-40 text-[#261900] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                            >
+                              <Send size={14} /> {replyingId === rev.id ? 'Đang gửi...' : 'Gửi'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 

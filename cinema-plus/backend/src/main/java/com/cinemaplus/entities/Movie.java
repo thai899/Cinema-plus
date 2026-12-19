@@ -18,7 +18,7 @@ public class Movie {
     @Column(nullable = false, length = 255)
     private String title;
 
-    @Lob
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String description;
 
     @Column(nullable = false)

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
-import { Star, Ticket, Search, ChevronDown, ArrowRight, Bell, Play, Bookmark, CreditCard, Globe, Sliders, MapPin, Gift, Copy, X, Check } from 'lucide-react';
+import SockJS from 'sockjs-client';
+import { Client } from '@stomp/stompjs';
+import { Star, Ticket, Search, ChevronDown, ArrowRight, Bell, Play, Bookmark, CreditCard, Globe, Sliders, MapPin, Gift, Copy, X, Check, Sparkles, MessageSquare, ThumbsUp } from 'lucide-react';
 
 export default function HomePage() {
   const navigate = useNavigate();
@@ -11,6 +13,8 @@ export default function HomePage() {
   const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(3);
+  const [replyNotifications, setReplyNotifications] = useState([]);
+  const [liveNotifToast, setLiveNotifToast] = useState(null);
   const [copiedCode, setCopiedCode] = useState(null);
 
   const handleCopyCode = (code) => {
@@ -29,6 +33,23 @@ export default function HomePage() {
 
   const [movies, setMovies] = useState(FALLBACK_MOVIES);
   const [moviesLoading, setMoviesLoading] = useState(true);
+
+  // Neo4j Graph Recommendations state
+  const [recommendedMovies, setRecommendedMovies] = useState([]);
+  const [recsLoading, setRecsLoading] = useState(false);
+
+  // MongoDB Movie Reviews & Ratings state
+  const [selectedReviewMovieId, setSelectedReviewMovieId] = useState(1);
+  const [reviews, setReviews] = useState([]);
+  const [reviewStats, setReviewStats] = useState({ averageRating: 0, totalReviews: 0, ratingDistribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } });
+  const [reviewRatingFilter, setReviewRatingFilter] = useState(null);
+  const [reviewKeyword, setReviewKeyword] = useState('');
+  const [reviewPage, setReviewPage] = useState(0);
+  const [reviewTotalPages, setReviewTotalPages] = useState(1);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [newReviewRating, setNewReviewRating] = useState(5);
+  const [newReviewComment, setNewReviewComment] = useState('');
+  const [reviewSubmitMsg, setReviewSubmitMsg] = useState('');
 
   const [comingSoon] = useState([
     { id: 5, title: 'Desert Kings', genre: 'Adventure • Epic', date: 'OCT 24', image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500' },
@@ -88,6 +109,140 @@ export default function HomePage() {
     };
     loadMovies();
   }, []);
+
+  // Load phim gợi ý từ Neo4j Graph Recommendation Engine
+  useEffect(() => {
+    const loadRecommendations = async () => {
+      if (!token) {
+        setRecommendedMovies([]);
+        return;
+      }
+      setRecsLoading(true);
+      try {
+        const res = await axiosClient.get('/recommendations');
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          setRecommendedMovies(res.data.data);
+        }
+      } catch {
+        setRecommendedMovies([]);
+      } finally {
+        setRecsLoading(false);
+      }
+    };
+    loadRecommendations();
+  }, [token]);
+
+  // Load lịch sử phản hồi từ Manager + lắng nghe WebSocket chuông thông báo realtime
+  useEffect(() => {
+    if (!token || !username) {
+      setReplyNotifications([]);
+      return;
+    }
+
+    axiosClient.get('/reviews/my-notifications')
+      .then(res => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        setReplyNotifications(list);
+        if (list.length > 0) {
+          setUnreadNotifications(3 + list.length);
+        }
+      })
+      .catch(() => {});
+
+    const socket = new SockJS('http://localhost:8081/ws-cinema');
+    const client = new Client({
+      webSocketFactory: () => socket,
+      reconnectDelay: 5000,
+      debug: () => {},
+      onConnect: () => {
+        client.subscribe(`/topic/notifications/${username}`, (msg) => {
+          try {
+            const payload = JSON.parse(msg.body);
+            setReplyNotifications(prev => [payload, ...prev.filter(x => x.reviewId !== payload.reviewId)]);
+            setUnreadNotifications(prev => prev + 1);
+            setLiveNotifToast(payload);
+            loadReviewsData();
+            setTimeout(() => setLiveNotifToast(null), 6000);
+          } catch {}
+        });
+      }
+    });
+    client.activate();
+    return () => client.deactivate();
+  }, [token, username]);
+
+  // Load danh sách bình luận & thống kê sao từ MongoDB MovieReviews
+  const loadReviewsData = async (movieId = selectedReviewMovieId, rating = reviewRatingFilter, kw = reviewKeyword, page = reviewPage) => {
+    setReviewsLoading(true);
+    try {
+      const params = new URLSearchParams({ page: String(page), size: '5' });
+      if (rating) params.append('rating', String(rating));
+      if (kw && kw.trim()) params.append('keyword', kw.trim());
+      const [revRes, statsRes] = await Promise.all([
+        axiosClient.get(`/reviews/movies/${movieId}?${params.toString()}`),
+        axiosClient.get(`/reviews/movies/${movieId}/stats`)
+      ]);
+      setReviews(revRes.data?.content || []);
+      setReviewTotalPages(Math.max(1, revRes.data?.totalPages || 1));
+      if (statsRes.data) setReviewStats(statsRes.data);
+    } catch {
+      setReviews([]);
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadReviewsData(selectedReviewMovieId, reviewRatingFilter, reviewKeyword, reviewPage);
+  }, [selectedReviewMovieId, reviewRatingFilter, reviewPage]);
+
+  // Khôi phục đúng vị trí cuộn trên Trang chủ SAU KHI danh sách phim & gợi ý đã load xong
+  useEffect(() => {
+    if (!moviesLoading && !recsLoading) {
+      const savedY = sessionStorage.getItem('homeScrollY');
+      if (savedY !== null) {
+        const y = Number(savedY);
+        sessionStorage.removeItem('homeScrollY');
+        requestAnimationFrame(() => {
+          window.scrollTo(0, y);
+          document.documentElement.scrollTop = y;
+          document.body.scrollTop = y;
+        });
+      }
+    }
+  }, [moviesLoading, recsLoading]);
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!token) {
+      setReviewSubmitMsg('Vui lòng đăng nhập để gửi đánh giá.');
+      return;
+    }
+    if (!newReviewComment || newReviewComment.trim().length < 10) {
+      setReviewSubmitMsg('Bình luận cần tối thiểu 10 ký tự.');
+      return;
+    }
+    try {
+      await axiosClient.post('/reviews', {
+        movieId: selectedReviewMovieId,
+        rating: newReviewRating,
+        comment: newReviewComment.trim()
+      });
+      setNewReviewComment('');
+      setReviewSubmitMsg('Đã gửi đánh giá thành công lên MongoDB!');
+      loadReviewsData(selectedReviewMovieId, reviewRatingFilter, reviewKeyword, 0);
+    } catch (err) {
+      setReviewSubmitMsg(err.response?.data?.message || 'Bạn đã đánh giá phim này rồi hoặc có lỗi xảy ra.');
+    }
+  };
+
+  const handleLikeReview = async (reviewId) => {
+    if (!token) return;
+    try {
+      await axiosClient.post(`/reviews/${reviewId}/like`);
+      loadReviewsData(selectedReviewMovieId, reviewRatingFilter, reviewKeyword, reviewPage);
+    } catch {}
+  };
 
   // Hàm xử lý kích hoạt cổng API Đăng nhập
   const handleDirectLogin = async (e) => {
@@ -176,6 +331,7 @@ export default function HomePage() {
       alert("Vui lòng đăng nhập trước khi tiến hành đặt vé!");
       return;
     }
+    sessionStorage.setItem('homeScrollY', String(window.scrollY));
     navigate(`/movie/${movieId}/showtimes`);
   };
 
@@ -225,6 +381,25 @@ export default function HomePage() {
                         <button onClick={() => setIsNotificationOpen(false)} className="text-[10px] text-stone-400 hover:text-white uppercase font-bold">Đóng</button>
                       </div>
                       <div className="divide-y divide-white/5 max-h-96 overflow-y-auto">
+                        {replyNotifications.map((n) => (
+                          <div
+                            key={n.id}
+                            onClick={() => {
+                              setIsNotificationOpen(false);
+                              if (n.movieId) setSelectedReviewMovieId(n.movieId);
+                              document.getElementById('mongodb-reviews')?.scrollIntoView({ behavior: 'smooth' });
+                            }}
+                            className="p-4 bg-orange-300/10 hover:bg-orange-300/15 transition-colors cursor-pointer"
+                          >
+                            <span className="text-[9px] text-emerald-400 font-bold uppercase tracking-wider block mb-1">
+                              ● Phản hồi từ Quản lý ({n.repliedBy || 'Manager'})
+                            </span>
+                            <p className="text-xs text-white font-semibold">{n.content}</p>
+                            <span className="text-[9px] text-stone-400 block mt-1 font-mono">
+                              {n.repliedAt ? new Date(n.repliedAt).toLocaleString('vi-VN') : 'Vừa xong'}
+                            </span>
+                          </div>
+                        ))}
                         <div className="p-4 hover:bg-white/5 transition-colors cursor-pointer">
                           <span className="text-[9px] text-orange-300 font-bold uppercase tracking-wider block mb-1">Hội viên Gold</span>
                           <p className="text-xs text-white font-semibold">Chào mừng bạn gia nhập câu lạc bộ thành viên VIP Gold!</p>
@@ -372,6 +547,75 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* 🟢 KHỐI GỢI Ý PHIM THÔNG MINH (NEO4J GRAPH RECOMMENDATION) */}
+      {token && (
+        <section id="neo4j-recommendations" className="py-10 max-w-7xl mx-auto px-6 md:px-16 block relative z-10">
+          <div className="bg-gradient-to-br from-[#1b1c22] via-[#17181c] to-[#131313] border border-orange-300/20 rounded-3xl p-8 shadow-2xl">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-300/10 border border-orange-300/30 text-orange-300 text-[10px] font-bold uppercase tracking-widest font-mono">
+                  <Sparkles size={12} /> NEO4J GRAPH ENGINE • CYPHER MATCH
+                </div>
+                <h2 className="text-3xl font-bold text-white font-serif tracking-wide">Gợi Ý Phim Dành Cho Bạn</h2>
+                <p className="text-xs text-stone-400">
+                  Đề xuất cá nhân hóa cho <span className="text-orange-300 font-bold">{username}</span> dựa trên đồ thị quan hệ thể loại (<code className="text-orange-200/80">WATCHED → HAS_GENRE</code>) trên Neo4j.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-xl">
+                ● {recommendedMovies.length} phim đề xuất từ Neo4j
+              </span>
+            </div>
+
+            {recsLoading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {[1, 2, 3].map(i => <div key={i} className="h-[320px] rounded-2xl bg-neutral-800/50 animate-pulse" />)}
+              </div>
+            ) : recommendedMovies.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {recommendedMovies.map((m) => (
+                  <div key={m.id} className="bg-[#131313]/80 border border-white/10 rounded-2xl overflow-hidden hover:border-orange-300/40 transition-all group shadow-lg">
+                    <div className="relative h-64 overflow-hidden">
+                      <img
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        src={m.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500'}
+                        alt={m.title}
+                        onError={(e) => { e.target.src = 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500'; }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-85" />
+                      <div className="absolute top-3 left-3 bg-orange-300 text-yellow-950 px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
+                        <Sparkles size={10} /> Gợi ý cùng thể loại
+                      </div>
+                      {m.format && (
+                        <div className="absolute top-3 right-3 bg-neutral-900/85 border border-orange-300/30 px-2 py-0.5 rounded-md text-orange-300 text-[10px] font-bold">
+                          {m.format}
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-5 space-y-3">
+                      <div>
+                        <h3 className="text-lg font-bold text-white font-sans truncate">{m.title}</h3>
+                        <p className="text-xs text-stone-400 line-clamp-2 mt-1">{m.description || 'Phim đề xuất dựa trên sở thích thể loại của bạn.'}</p>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-white/5">
+                        <span className="text-[11px] font-mono text-stone-400">{m.duration ? `${m.duration} phút` : 'IMAX'}</span>
+                        <button
+                          onClick={() => handleBookingRedirect(m.id)}
+                          className="bg-orange-300 hover:bg-orange-400 text-yellow-950 font-bold text-xs px-4 py-2 rounded-xl cursor-pointer transition-colors"
+                        >
+                          Đặt Vé Ngay
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-stone-400">Chưa có gợi ý nào từ đồ thị Neo4j.</p>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* 🟢 KHỐI NOW SHOWING (PHIM ĐANG CHIẾU) */}
       <section id="movies-selection" className="py-12 max-w-7xl mx-auto px-6 md:px-16 block relative z-10">
         <div className="flex justify-between items-end mb-8">
@@ -423,12 +667,226 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="mt-4 space-y-1">
-                  <h3 className="font-bold text-white text-base font-serif truncate">{m.title}</h3>
+                  <h3 className="font-bold text-white text-base font-sans truncate">{m.title}</h3>
                   <p className="text-stone-400 text-xs">{m.description || m.genre} {m.duration && `• ${Math.floor(m.duration/60)}h${m.duration%60>0?(m.duration%60)+'m':''}`}</p>
                 </div>
               </div>
             ))
           }
+        </div>
+      </section>
+
+      {/* 🟢 KHỐI ĐÁNH GIÁ & BÌNH LUẬN PHIM (MONGODB MOVIEREVIEWS) */}
+      <section id="mongodb-reviews" className="py-16 max-w-7xl mx-auto px-6 md:px-16 block relative z-10">
+        <div className="bg-[#1b1c1c] border border-white/10 rounded-3xl p-8 shadow-2xl space-y-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-white/10 pb-6">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold uppercase tracking-widest font-mono">
+                <MessageSquare size={12} /> MONGODB DOCUMENT DB • COLLECTION: movie_reviews
+              </div>
+              <h2 className="text-3xl font-bold text-white font-serif tracking-wide">Đánh Giá & Bình Luận Phim</h2>
+              <p className="text-xs text-stone-400">Hỗ trợ chấm điểm 1–5 sao, lọc theo số sao, tìm kiếm từ khóa và phân trang thời gian thực trên MongoDB.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {movies.map(m => (
+                <button
+                  key={m.id}
+                  onClick={() => { setSelectedReviewMovieId(m.id); setReviewPage(0); }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                    selectedReviewMovieId === m.id
+                      ? 'bg-orange-300 text-yellow-950 shadow-md'
+                      : 'bg-white/5 text-stone-300 hover:bg-white/10 border border-white/10'
+                  }`}
+                >
+                  {m.title}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Cột trái: Thống kê sao + Form viết bình luận */}
+            <div className="lg:col-span-4 space-y-6">
+              <div className="bg-[#131313] border border-white/10 rounded-2xl p-6 space-y-4">
+                <div className="flex items-center gap-4">
+                  <div className="text-5xl font-black text-orange-300 font-mono">
+                    {Number(reviewStats.averageRating || 0).toFixed(1)}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1 text-orange-300">
+                      {[1, 2, 3, 4, 5].map(star => (
+                        <Star key={star} size={16} fill={star <= Math.round(reviewStats.averageRating || 0) ? 'currentColor' : 'none'} />
+                      ))}
+                    </div>
+                    <p className="text-xs text-stone-400 mt-1">{reviewStats.totalReviews || 0} lượt đánh giá trên MongoDB</p>
+                  </div>
+                </div>
+                <div className="space-y-2 pt-2">
+                  {[5, 4, 3, 2, 1].map(star => {
+                    const count = reviewStats.ratingDistribution?.[String(star)] || 0;
+                    const pct = reviewStats.totalReviews > 0 ? Math.round((count / reviewStats.totalReviews) * 100) : 0;
+                    return (
+                      <div key={star} className="flex items-center gap-2 text-xs">
+                        <span className="w-8 font-mono text-stone-300">{star} ★</span>
+                        <div className="flex-1 h-2 bg-white/10 rounded-full overflow-hidden">
+                          <div className="h-full bg-orange-300 rounded-full" style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="w-8 text-right font-mono text-stone-400">{count}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form onSubmit={handleSubmitReview} className="bg-[#131313] border border-white/10 rounded-2xl p-5 space-y-3">
+                <h4 className="text-sm font-bold text-white">Viết Đánh Giá Của Bạn</h4>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map(star => (
+                    <button
+                      type="button"
+                      key={star}
+                      onClick={() => setNewReviewRating(star)}
+                      className={`p-1 cursor-pointer ${star <= newReviewRating ? 'text-orange-300' : 'text-stone-600'}`}
+                    >
+                      <Star size={20} fill={star <= newReviewRating ? 'currentColor' : 'none'} />
+                    </button>
+                  ))}
+                  <span className="text-xs text-stone-400 ml-2 font-mono">{newReviewRating}/5 sao</span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={newReviewComment}
+                  onChange={(e) => setNewReviewComment(e.target.value)}
+                  placeholder="Chia sẻ cảm nhận của bạn về bộ phim (tối thiểu 10 ký tự)..."
+                  className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-orange-300"
+                />
+                {reviewSubmitMsg && <p className="text-[11px] text-orange-300">{reviewSubmitMsg}</p>}
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-orange-300 hover:bg-orange-400 text-yellow-950 font-bold text-xs uppercase tracking-wider cursor-pointer">
+                  Gửi Đánh Giá
+                </button>
+              </form>
+            </div>
+
+            {/* Cột phải: Bộ lọc sao + Tìm kiếm + Danh sách bình luận */}
+            <div className="lg:col-span-8 space-y-5">
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => { setReviewRatingFilter(null); setReviewPage(0); }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${reviewRatingFilter === null ? 'bg-orange-300 text-yellow-950' : 'bg-white/5 text-stone-300 border border-white/10'}`}
+                  >
+                    Tất cả
+                  </button>
+                  {[5, 4, 3, 2, 1].map(star => (
+                    <button
+                      key={star}
+                      onClick={() => { setReviewRatingFilter(star); setReviewPage(0); }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${reviewRatingFilter === star ? 'bg-orange-300 text-yellow-950' : 'bg-white/5 text-stone-300 border border-white/10'}`}
+                    >
+                      {star} ★
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={reviewKeyword}
+                    onChange={(e) => setReviewKeyword(e.target.value)}
+                    placeholder="Tìm từ khóa bình luận..."
+                    className="bg-white/5 border border-white/10 rounded-xl px-3.5 py-1.5 text-xs text-white focus:outline-none focus:border-orange-300"
+                  />
+                  <button
+                    onClick={() => loadReviewsData(selectedReviewMovieId, reviewRatingFilter, reviewKeyword, 0)}
+                    className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Tìm
+                  </button>
+                </div>
+              </div>
+
+              {reviewsLoading ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map(i => <div key={i} className="h-24 rounded-2xl bg-white/5 animate-pulse" />)}
+                </div>
+              ) : reviews.length === 0 ? (
+                <div className="text-center py-12 text-stone-500 text-sm bg-[#131313] rounded-2xl border border-white/5">
+                  Chưa có đánh giá nào phù hợp bộ lọc.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {reviews.map(rev => (
+                    <div key={rev.id} className="bg-[#131313] border border-white/10 rounded-2xl p-5 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-orange-300/20 border border-orange-300/40 flex items-center justify-center text-orange-300 font-bold text-xs uppercase">
+                            {(rev.username || 'U').charAt(0)}
+                          </div>
+                          <div>
+                            <span className="text-sm font-bold text-white">{rev.username}</span>
+                            <div className="flex items-center gap-0.5 text-orange-300 mt-0.5">
+                              {[1, 2, 3, 4, 5].map(s => (
+                                <Star key={s} size={12} fill={s <= rev.rating ? 'currentColor' : 'none'} />
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono text-stone-500">
+                          {rev.createdAt ? new Date(rev.createdAt).toLocaleString('vi-VN') : ''}
+                        </span>
+                      </div>
+                      <p className="text-sm text-stone-200 leading-relaxed">{rev.comment}</p>
+                      {rev.managerReply && (
+                        <div className="mt-2 bg-orange-300/10 border-l-4 border-orange-300 rounded-r-xl p-3.5 space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-orange-300 uppercase tracking-wider">
+                              ★ Phản hồi từ Quản lý Cinema Plus ({rev.managerReply.repliedBy})
+                            </span>
+                            <span className="text-stone-400 font-mono text-[10px]">
+                              {rev.managerReply.repliedAt ? new Date(rev.managerReply.repliedAt).toLocaleString('vi-VN') : ''}
+                            </span>
+                          </div>
+                          <p className="text-xs text-stone-100 leading-relaxed">{rev.managerReply.content}</p>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          onClick={() => handleLikeReview(rev.id)}
+                          className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg cursor-pointer transition-colors ${
+                            rev.likedByCurrentUser
+                              ? 'bg-orange-300/20 text-orange-300 border border-orange-300/30'
+                              : 'bg-white/5 text-stone-400 hover:text-white'
+                          }`}
+                        >
+                          <ThumbsUp size={12} /> Hữu ích ({rev.likesCount || 0})
+                        </button>
+                        <span className="text-[10px] font-mono text-stone-600">ObjectId: {rev.id}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2 text-xs text-stone-400">
+                <span>Trang {reviewPage + 1} / {reviewTotalPages}</span>
+                <div className="flex gap-2">
+                  <button
+                    disabled={reviewPage <= 0}
+                    onClick={() => setReviewPage(p => Math.max(0, p - 1))}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    Trước
+                  </button>
+                  <button
+                    disabled={reviewPage + 1 >= reviewTotalPages}
+                    onClick={() => setReviewPage(p => p + 1)}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    Sau
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -610,6 +1068,28 @@ export default function HomePage() {
               <div className="flex justify-end pt-2">
                 <button onClick={() => setIsPromoModalOpen(false)} className="px-6 py-2.5 rounded-xl border border-white/10 text-xs font-bold text-stone-300 hover:text-white uppercase transition-all cursor-pointer">Đóng</button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIVE TOAST THÔNG BÁO KHI QUẢN LÝ PHẢN HỒI */}
+      {liveNotifToast && (
+        <div
+          onClick={() => {
+            if (liveNotifToast.movieId) setSelectedReviewMovieId(liveNotifToast.movieId);
+            setLiveNotifToast(null);
+            document.getElementById('mongodb-reviews')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          className="fixed bottom-6 right-6 z-[120] max-w-sm bg-[#1f2020] border-2 border-orange-300 rounded-2xl p-4 shadow-2xl cursor-pointer animate-bounce"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-full bg-orange-300/20 flex items-center justify-center text-orange-300 shrink-0">
+              <Bell size={18} />
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-orange-300 uppercase tracking-wider">Quản lý vừa phản hồi bạn!</p>
+              <p className="text-xs text-white leading-snug">{liveNotifToast.content}</p>
             </div>
           </div>
         </div>

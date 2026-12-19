@@ -1,0 +1,95 @@
+# ============================================================
+#  Cinema Plus — Polyglot Persistence Docker Compose
+#  4 Databases: SQL Server 2022 · Redis 7 · MongoDB 7 · Neo4j 5
+#  Usage: docker compose up -d
+# ============================================================
+
+services:
+  # 1. SQL Server 2022 (Core Relational DB: CinemaPlusDB)
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: cinemaplus-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${DB_PASSWORD:-CinemaPlus@123}"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+      - ./cinema-plus/database:/docker-entrypoint-initdb.d:ro
+    networks:
+      - cinemaplus-net
+    restart: unless-stopped
+
+  # 2. Redis 7 (Distributed Seat Locking TTL 5m + Spring Cache, RDB + AOF)
+  redis:
+    image: redis:7-alpine
+    container_name: cinemaplus-redis
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --save 900 1
+      --save 300 10
+      --save 60 10000
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - cinemaplus-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # 3. MongoDB 7 (Document DB: CinemaPlusReviews — movie_reviews & user_activity_logs)
+  mongodb:
+    image: mongo:7
+    container_name: cinemaplus-mongodb
+    environment:
+      MONGO_INITDB_DATABASE: CinemaPlusReviews
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - cinemaplus-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # 4. Neo4j 5 Community (Graph DB: Smart Movie Recommendation Engine)
+  neo4j:
+    image: neo4j:5-community
+    container_name: cinemaplus-neo4j
+    environment:
+      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD:-cinemaPlus123}"
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "7474:7474"   # Neo4j Browser HTTP
+      - "7687:7687"   # Bolt protocol (Spring Data Neo4j)
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    networks:
+      - cinemaplus-net
+    restart: unless-stopped
+
+volumes:
+  sqlserver_data:
+  redis_data:
+  mongodb_data:
+  neo4j_data:
+  neo4j_logs:
+
+networks:
+  cinemaplus-net:
+    driver: bridge
+

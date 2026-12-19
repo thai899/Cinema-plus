@@ -124,3 +124,4 @@ auto-aof-rewrite-min-size 64mb
 1. Khi dịch vụ Redis Server khởi động (`redis-server redis.conf`), tiến trình sẽ tự động đọc thư mục cấu hình `dir`.
 2. Do `appendonly yes` được kích hoạt, Redis sẽ **ưu tiên nạp file `appendonly.aof`** trước để phục hồi trạng thái dữ liệu chính xác và đầy đủ nhất.
 3. Nếu AOF tắt hoặc file không tồn tại, Redis tự động nạp từ file snapshot **`dump.rdb`**.
+

@@ -19,3 +19,10 @@ target/
 .DS_Store
 Thumbs.db
 
+# ── Reports, Media & Local Runtime Dumps ─────────────────
+*.docx
+~$*
+report_screenshots/
+demo_videos/
+dump.rdb
+

@@ -75,4 +75,24 @@ public class MovieReview {
     @Field("status")
     @Builder.Default
     private String status = "ACTIVE";
+
+    /** Embedded Document: Phản hồi của Quản lý rạp ngay trong document review */
+    @Field("manager_reply")
+    private ManagerReply managerReply;
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class ManagerReply {
+        @Field("replied_by")
+        private String repliedBy;
+
+        @Field("content")
+        private String content;
+
+        @Field("replied_at")
+        private LocalDateTime repliedAt;
+    }
 }

@@ -38,3 +38,4 @@ GO
 -- Trả về trạng thái MULTI_USER
 ALTER DATABASE CinemaPlusDB SET MULTI_USER;
 GO
+

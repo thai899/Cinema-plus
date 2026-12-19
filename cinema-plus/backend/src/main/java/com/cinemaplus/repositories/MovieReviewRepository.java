@@ -49,6 +49,15 @@ public interface MovieReviewRepository extends MongoRepository<MovieReview, Stri
     // ── Lấy tất cả review của 1 user (trang cá nhân) ─────────────────────────
     Page<MovieReview> findByUserIdAndStatus(Long userId, String status, Pageable pageable);
 
+    // ── Lấy tất cả review cho Manager Dashboard ──────────────────────────────
+    Page<MovieReview> findByStatus(String status, Pageable pageable);
+
+    Page<MovieReview> findByRatingAndStatus(Integer rating, String status, Pageable pageable);
+
+    // ── Lấy các review của user đã có phản hồi từ Manager (cho chuông thông báo) ──
+    @Query("{ 'user_id': ?0, 'status': 'ACTIVE', 'manager_reply': { $ne: null } }")
+    List<MovieReview> findRepliedReviewsByUserId(Long userId);
+
     // ── Tính điểm trung bình theo movieId (dùng aggregation pipeline) ─────────
     @Query(value = "{ 'movie_id': ?0, 'status': 'ACTIVE' }", fields = "{ 'rating': 1 }")
     java.util.List<MovieReview> findRatingsByMovieId(Long movieId);

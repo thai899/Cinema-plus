@@ -20,5 +20,13 @@ public class MovieReviewDTO {
     private Integer      likesCount;
     private boolean      likedByCurrentUser;   // true nếu current user đã like
     private String       status;
+    private ManagerReplyDTO managerReply;
+
+    @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+    public static class ManagerReplyDTO {
+        private String repliedBy;
+        private String content;
+        private LocalDateTime repliedAt;
+    }
 }
 
